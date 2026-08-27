@@ -1,0 +1,1071 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>庞俊熙 - 交互式个人主页</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        fontFamily: {
+          sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'sans-serif'],
+        },
+      },
+    },
+  };
+</script>
+
+<!-- Vanilla-Tilt.js 3D 倾斜库 -->
+<script src="https://cdn.jsdelivr.net/npm/vanilla-tilt@1.8.1/dist/vanilla-tilt.min.js"></script>
+
+<style>
+  html { scroll-behavior: smooth; }
+
+  /* 打字机闪烁光标 */
+  .cursor {
+    display: inline-block;
+    width: 2px;
+    margin-left: 2px;
+    color: #14b8a6;
+    animation: blink 1s steps(1) infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* 滚动渐入：由 JS 添加 .reveal 触发，未执行脚本时元素保持可见（降级） */
+  .reveal { opacity: 0; transform: translateY(18px); transition: opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1), transform 0.6s cubic-bezier(0.22, 1, 0.36, 1); will-change: opacity, transform; }
+  .reveal.is-visible { opacity: 1; transform: translateY(0); }
+
+  /* 3D 倾斜卡片 */
+  .tilt-card { transform-style: preserve-3d; will-change: transform; }
+  .tilt-glare { border-radius: inherit; }
+
+  /* 头像摇摆动画 */
+  @keyframes avatar-sway {
+    0%, 100% { transform: rotate(-8deg); }
+    50% { transform: rotate(8deg); }
+  }
+  .avatar-sway { animation: avatar-sway 2.6s ease-in-out infinite; will-change: transform; }
+
+  /* 首屏闪进动画：进入页面时逐项淡入上移 */
+  .hero-anim-item { opacity: 0; transform: translateY(22px); animation: heroFadeIn 0.9s cubic-bezier(0.2, 1, 0.3, 1) forwards; }
+  @keyframes heroFadeIn { 0% { opacity: 0; transform: translateY(22px); } 100% { opacity: 1; transform: translateY(0); } }
+  .delay-1 { animation-delay: 0.08s; }
+  .delay-2 { animation-delay: 0.16s; }
+  .delay-3 { animation-delay: 0.24s; }
+  .delay-4 { animation-delay: 0.32s; }
+  .delay-5 { animation-delay: 0.40s; }
+  .delay-6 { animation-delay: 0.48s; }
+  .delay-7 { animation-delay: 0.56s; }
+  .delay-8 { animation-delay: 0.64s; }
+
+  /* 气泡反馈 */
+  .bubble {
+    position: fixed;
+    z-index: 200;
+    padding: 8px 14px;
+    background: #18181b;
+    color: #fff;
+    border: 1px solid #3f3f46;
+    font-size: 13px;
+    border-radius: 10px;
+    white-space: nowrap;
+    pointer-events: none;
+    transform: translate(-50%, -120%) scale(0.8);
+    opacity: 0;
+    transition: opacity 0.25s ease, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .bubble::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 100%;
+    transform: translateX(-50%);
+    border: 6px solid transparent;
+    border-top-color: #18181b;
+  }
+  .bubble.show { opacity: 1; transform: translate(-50%, -130%) scale(1); }
+
+  /* 弹窗 */
+  .modal { display: none; }
+  .modal.open { display: flex; }
+
+  /* 减弱动效偏好 + 确保降级可见 */
+  @media (prefers-reduced-motion: reduce) {
+    .reveal { opacity: 1 !important; transform: none !important; transition: none !important; }
+    .cursor { animation: none; }
+    .tilt-card { transform: none !important; transition: none !important; }
+    .avatar-sway { animation: none; }
+    .hero-anim-item { opacity: 1 !important; transform: none !important; animation: none !important; }
+  }
+
+  /* ============ 火把 · 主题切换 ============ */
+  .torch-toggle { position: fixed; right: 18px; bottom: 48px; z-index: 70; transform: scale(0.72); transform-origin: bottom right; }
+
+  .torch-box input { position: absolute; opacity: 0; cursor: pointer; height: 0; width: 0; }
+  .torch-box { display: flex; flex-direction: column; align-items: center; position: relative; cursor: pointer; user-select: none; }
+  .simple-text { position: absolute; bottom: -40px; width: 120px; text-align: center; color: white; font-size: 16pt; font-weight: 800; font-family: monospace; }
+  .torch { display: flex; justify-content: center; height: 150px; }
+  .head, .stick { position: absolute; width: 30px; transform-style: preserve-3d; transform: rotateX(-30deg) rotateY(45deg); }
+  .stick { position: relative; height: 120px; }
+  .face { position: absolute; transform-style: preserve-3d; width: 30px; height: 30px; display: grid; grid-template-columns: 50% 50%; grid-template-rows: 50% 50%; background-color: #000000; }
+  .top { transform: rotateX(90deg) translateZ(15px); }
+  .left { transform: rotateY(-90deg) translateZ(15px); }
+  .right { transform: rotateY(0deg) translateZ(15px); }
+  .top div, .left div, .right div { width: 102%; height: 102%; }
+  .top div:nth-child(1), .left div:nth-child(3), .right div:nth-child(3) { background-color: #ffff9760; }
+  .top div:nth-child(2), .left div:nth-child(1), .right div:nth-child(1) { background-color: #ffd80060; }
+  .top div:nth-child(3), .left div:nth-child(4), .right div:nth-child(4) { background-color: #ffffff60; }
+  .top div:nth-child(4), .left div:nth-child(2), .right div:nth-child(2) { background-color: #ff8f0060; }
+
+  .side { position: absolute; width: 30px; height: 120px; display: grid; grid-template-columns: 50% 50%; grid-template-rows: repeat(8, 12.5%); cursor: pointer; translate: 0 12px; }
+  .side-left { transform: rotateY(-90deg) translateZ(15px) translateY(8px); }
+  .side-right { transform: rotateY(0deg) translateZ(15px) translateY(8px); }
+  .side-left div, .side-right div { width: 103%; height: 103%; }
+  .side div:nth-child(1) { background-color: #443622; }
+  .side div:nth-child(2) { background-color: #2e2517; }
+  .side div:nth-child(3), .side div:nth-child(5) { background-color: #4b3b23; }
+  .side div:nth-child(4), .side div:nth-child(10) { background-color: #251e12; }
+  .side div:nth-child(6) { background-color: #292115; }
+  .side div:nth-child(7) { background-color: #4b3c26; }
+  .side div:nth-child(8) { background-color: #292115; }
+  .side div:nth-child(9) { background-color: #4b3a21; }
+  .side div:nth-child(11), .side div:nth-child(15) { background-color: #3d311d; }
+  .side div:nth-child(12) { background-color: #2c2315; }
+  .side div:nth-child(13) { background-color: #493a22; }
+  .side div:nth-child(14) { background-color: #2b2114; }
+  .side div:nth-child(16) { background-color: #271e10; }
+
+  .torch-box input:checked ~ .torch .face { filter: drop-shadow(0px 0px 2px rgb(255,255,255)) drop-shadow(0px 0px 10px rgba(255,237,156,0.7)) drop-shadow(0px 0px 25px rgba(255,227,101,0.4)); }
+  .torch-box input:checked ~ .torch .top div:nth-child(1), .torch-box input:checked ~ .torch .left div:nth-child(3), .torch-box input:checked ~ .torch .right div:nth-child(3) { background-color: #ffff97; }
+  .torch-box input:checked ~ .torch .top div:nth-child(2), .torch-box input:checked ~ .torch .left div:nth-child(1), .torch-box input:checked ~ .torch .right div:nth-child(1) { background-color: #ffd800; }
+  .torch-box input:checked ~ .torch .top div:nth-child(3), .torch-box input:checked ~ .torch .left div:nth-child(4), .torch-box input:checked ~ .torch .right div:nth-child(4) { background-color: #ffffff; }
+  .torch-box input:checked ~ .torch .top div:nth-child(4), .torch-box input:checked ~ .torch .left div:nth-child(2), .torch-box input:checked ~ .torch .right div:nth-child(2) { background-color: #ff8f00; }
+  .torch-box input:checked ~ .torch .side div:nth-child(1) { background-color: #7c623e; }
+  .torch-box input:checked ~ .torch .side div:nth-child(2) { background-color: #4c3d26; }
+  .torch-box input:checked ~ .torch .side div:nth-child(3), .torch-box input:checked ~ .torch .side div:nth-child(5) { background-color: #937344; }
+  .torch-box input:checked ~ .torch .side div:nth-child(4), .torch-box input:checked ~ .torch .side div:nth-child(10) { background-color: #3c2f1c; }
+  .torch-box input:checked ~ .torch .side div:nth-child(6) { background-color: #423522; }
+  .torch-box input:checked ~ .torch .side div:nth-child(7) { background-color: #9f7f50; }
+  .torch-box input:checked ~ .torch .side div:nth-child(8) { background-color: #403320; }
+  .torch-box input:checked ~ .torch .side div:nth-child(9) { background-color: #977748; }
+  .torch-box input:checked ~ .torch .side div:nth-child(11), .torch-box input:checked ~ .torch .side div:nth-child(15) { background-color: #675231; }
+  .torch-box input:checked ~ .torch .side div:nth-child(12) { background-color: #3d301d; }
+  .torch-box input:checked ~ .torch .side div:nth-child(13) { background-color: #987849; }
+  .torch-box input:checked ~ .torch .side div:nth-child(14) { background-color: #3b2e1b; }
+  .torch-box input:checked ~ .torch .side div:nth-child(16) { background-color: #372a17; }
+
+  /* ============ 白天模式覆盖 ============ */
+  html.light body { background-color: #fafafa; color: #18181b; }
+  html.light #bgGlow { display: none; }
+  html.light header { border-color: #e4e4e7 !important; background-color: #ffffff !important; }
+  html.light .bg-zinc-900\/90, html.light .bg-zinc-900\/80, html.light .bg-zinc-900 { background-color: #ffffff !important; }
+  html.light .bg-zinc-800\/60, html.light .bg-zinc-800, html.light .bg-zinc-700\/70 { background-color: #f4f4f5 !important; }
+  html.light .border-zinc-800, html.light .border-zinc-700\/70, html.light .border-zinc-900, html.light .border-zinc-950 { border-color: #e4e4e7 !important; }
+  html.light .text-zinc-100 { color: #18181b !important; }
+  html.light .text-zinc-200 { color: #27272a !important; }
+  html.light .text-zinc-300 { color: #3f3f46 !important; }
+  html.light .text-zinc-400 { color: #52525b !important; }
+  html.light .text-zinc-500 { color: #71717a !important; }
+  html.light .text-zinc-600 { color: #a1a1aa !important; }
+  html.light .text-cyan-300 { color: #0891b2 !important; }
+  html.light .text-emerald-300 { color: #059669 !important; }
+  html.light .text-amber-300 { color: #d97706 !important; }
+  html.light footer { border-color: #e4e4e7 !important; color: #a1a1aa !important; }
+  html.light .simple-text { color: #18181b !important; }
+
+  @media print {
+    @page { size: A4; margin: 14mm 12mm; }
+    html, body { background: #fff !important; }
+    body { color: #000 !important; font-size: 11px !important; line-height: 1.55; }
+    #bgGlow, #progress, #confettiCanvas, .bubble, .no-print, #backToTop, .torch-toggle, #toast { display: none !important; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; box-shadow: none !important; }
+    a { color: #000 !important; }
+    .reveal { opacity: 1 !important; transform: none !important; }
+    .js-tabs { display: none !important; }
+    .js-tab-panel { display: block !important; }
+    header { border-bottom: 1px solid #e5e5e5 !important; }
+    .avoid-break { break-inside: avoid; }
+    .tilt-card { transform: none !important; }
+    [class*="bg-zinc-9"], [class*="bg-zinc-8"], [class*="bg-zinc-7"] { background: #fff !important; }
+    [class*="text-zinc-1"], [class*="text-zinc-2"], [class*="text-zinc-3"], [class*="text-zinc-4"], [class*="text-zinc-5"], [class*="text-zinc-6"] { color: #111 !important; }
+    [class*="border-zinc-"] { border-color: #ddd !important; }
+  }
+</style>
+</head>
+
+<body class="bg-zinc-950 font-sans text-zinc-100 antialiased">
+<!-- 背景光晕 -->
+<div id="bgGlow" class="pointer-events-none fixed inset-0 -z-10 bg-[radial-gradient(ellipse_at_top,#1e293b_0%,#09090b_55%),radial-gradient(ellipse_at_bottom_right,rgba(34,211,238,0.08),transparent_55%)]"></div>
+
+<!-- 顶部滚动进度条 -->
+<div id="progress" class="fixed left-0 top-0 z-[100] h-1 w-0 bg-gradient-to-r from-cyan-400 to-emerald-400"></div>
+
+<!-- 彩带粒子画布 -->
+<canvas id="confettiCanvas" class="pointer-events-none fixed inset-0 z-[120]"></canvas>
+
+<!-- ============ 首屏叙事 ============ -->
+<header class="relative overflow-hidden border-b border-zinc-800/60 bg-zinc-950">
+  <!-- 极淡背景装饰 -->
+  <div class="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(34,211,238,0.08),transparent_55%),radial-gradient(ellipse_at_bottom_left,rgba(52,211,153,0.08),transparent_55%)]"></div>
+  <div class="relative mx-auto max-w-3xl px-6 py-16 md:py-24 print:px-0 print:py-6">
+
+    <!-- 顶部元信息（参考格式） -->
+    <p class="hero-anim-item delay-1 font-mono text-[10px] tracking-wider text-zinc-500 sm:text-[11px]">IDENTITY · FRESHMAN_V1.0<br class="sm:hidden">&nbsp;&nbsp;&nbsp;INTEREST · AI_ENTHUSIAST</p>
+    <p class="hero-anim-item delay-2 mt-2 font-mono text-xs tracking-[0.1em] text-zinc-500 sm:tracking-[0.25em]">P O R T F O L I O&nbsp;&nbsp;//&nbsp;&nbsp;V E R S I O N _ 1 . 0</p>
+
+    <div class="hero-anim-item delay-3 mt-10 flex flex-wrap items-center gap-6">
+      <h1 class="text-5xl font-extrabold tracking-tight text-zinc-100 md:text-7xl">庞俊熙<span class="text-cyan-400">.</span></h1>
+      <div class="avatar-sway shrink-0">
+        <img src="奶龙.jpg?v=2" alt="奶龙头像" class="tilt-card h-28 w-28 rounded-full border border-zinc-800 object-cover md:h-32 md:w-32" data-tilt data-tilt-max="30" data-tilt-speed="300" data-tilt-glare data-tilt-max-glare="0.8" data-tilt-scale="1.15" data-tilt-perspective="500">
+      </div>
+    </div>
+
+    <!-- 打字机叙事 -->
+    <div class="hero-anim-item delay-4 mt-5 flex items-baseline gap-2 text-xl font-semibold text-zinc-200 md:text-2xl">
+      <span class="font-normal text-zinc-500">我是</span>
+      <span id="typedText" aria-live="polite"></span>
+      <span class="cursor">|</span>
+    </div>
+
+    <!-- 格言 -->
+    <p class="hero-anim-item delay-5 mt-6 text-2xl font-bold text-zinc-100 md:text-4xl">广阔天地，大有作为</p>
+
+    <p id="headerSubtitle" class="hero-anim-item delay-6 mt-4 max-w-2xl text-sm leading-relaxed text-zinc-400"></p>
+
+    <div id="headerTags" class="hero-anim-item delay-7 mt-5 flex flex-wrap gap-2"></div>
+
+    <div class="hero-anim-item delay-8 mt-8 flex flex-wrap items-center gap-3 print:hidden">
+      <button id="helloBtn" type="button"
+        class="inline-flex items-center gap-2 rounded-md bg-zinc-100 px-5 py-2.5 text-sm font-medium text-zinc-900 transition-colors hover:bg-white">
+        <i data-lucide="sparkles" class="h-4 w-4"></i> 打招呼
+      </button>
+      <button id="copyEmailBtn" type="button"
+        class="inline-flex items-center gap-2 rounded-md border border-zinc-700/70 bg-zinc-800/60 px-5 py-2.5 text-sm font-medium text-zinc-200 transition-colors hover:border-cyan-400 hover:text-white">
+        <i data-lucide="mail" class="h-4 w-4"></i> 复制邮箱
+      </button>
+      <button id="printBtn" type="button"
+        class="inline-flex items-center gap-2 rounded-md border border-zinc-700/70 bg-zinc-800/60 px-5 py-2.5 text-sm font-medium text-zinc-200 transition-colors hover:border-zinc-500 hover:text-white">
+        <i data-lucide="printer" class="h-4 w-4"></i> 打印简历
+      </button>
+      <div class="relative">
+        <button id="contactBtn" type="button"
+          class="inline-flex items-center gap-2 rounded-md border border-zinc-700/70 bg-zinc-800/60 px-5 py-2.5 text-sm font-medium text-zinc-200 transition-colors hover:border-zinc-500 hover:text-white">
+          <i data-lucide="phone" class="h-4 w-4"></i> 联系方式
+        </button>
+        <div id="contactMenu"
+          class="absolute left-0 top-full z-30 mt-2 hidden w-72 rounded-lg border border-zinc-700 bg-zinc-900 p-4 shadow-sm">
+          <div id="contactList" class="space-y-3"></div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</header>
+
+<!-- ============ 主体 ============ -->
+<main class="mx-auto max-w-3xl px-6 py-14 print:max-w-none print:px-0 print:py-0">
+  <div class="space-y-16 print:space-y-6">
+
+    <!-- 亮点成果 -->
+    <section id="highlights">
+      <div class="mb-6 flex items-center gap-2.5" data-reveal>
+        <span class="h-5 w-1 rounded-full bg-gradient-to-b from-cyan-400 to-emerald-400"></span>
+        <h2 class="text-lg font-semibold text-zinc-100">亮点成果</h2>
+      </div>
+      <div id="highlightsGrid" class="grid gap-5 sm:grid-cols-2"></div>
+    </section>
+
+    <!-- 工作与实习经历 -->
+    <section id="experience">
+      <div class="mb-6 flex items-center gap-2.5" data-reveal>
+        <span class="h-5 w-1 rounded-full bg-gradient-to-b from-cyan-400 to-emerald-400"></span>
+        <h2 class="text-lg font-semibold text-zinc-100">工作与实习经历</h2>
+      </div>
+      <div id="expTabs" class="js-tabs mb-7 flex flex-wrap gap-2"></div>
+      <div id="expPanels"></div>
+    </section>
+
+    <!-- 项目经历 -->
+    <section id="projects">
+      <div class="mb-6 flex items-center gap-2.5" data-reveal>
+        <span class="h-5 w-1 rounded-full bg-gradient-to-b from-cyan-400 to-emerald-400"></span>
+        <h2 class="text-lg font-semibold text-zinc-100">项目经历</h2>
+      </div>
+      <div id="projTabs" class="js-tabs mb-7 flex flex-wrap gap-2"></div>
+      <div id="projPanels"></div>
+    </section>
+
+    <!-- 技能矩阵 -->
+    <section id="skills">
+      <div class="mb-6 flex items-center gap-2.5" data-reveal>
+        <span class="h-5 w-1 rounded-full bg-gradient-to-b from-cyan-400 to-emerald-400"></span>
+        <h2 class="text-lg font-semibold text-zinc-100">技能矩阵</h2>
+      </div>
+      <div id="skillsGrid" class="grid gap-4 sm:grid-cols-2"></div>
+    </section>
+
+    <!-- 证书与资质 -->
+    <section id="certificates">
+      <div class="mb-6 flex items-center gap-2.5" data-reveal>
+        <span class="h-5 w-1 rounded-full bg-gradient-to-b from-cyan-400 to-emerald-400"></span>
+        <h2 class="text-lg font-semibold text-zinc-100">证书与资质</h2>
+      </div>
+      <div class="tilt-card flex flex-col items-start gap-5 rounded-3xl border border-zinc-800 bg-zinc-900/90 p-5 sm:flex-row sm:items-center"
+        data-tilt data-tilt-max="6" data-tilt-speed="400" data-tilt-glare data-reveal>
+        <button type="button" onclick="openCertGallery()"
+          class="block shrink-0 overflow-hidden rounded-md border border-zinc-700 transition-colors hover:border-cyan-500/50" aria-label="查看全部证书">
+          <img src="人工智能训练师（高级）-庞俊熙-20260713.jpg" alt="人工智能训练师（高级）证书封面" loading="lazy" class="h-24 w-20 object-cover">
+        </button>
+        <div>
+          <p class="text-sm font-medium text-zinc-100">人工智能训练师（高级）等证书</p>
+          <p class="mt-1 text-xs text-zinc-500">共 <span id="certCount">0</span> 份证书 · 点击封面浏览全部</p>
+          <button type="button" onclick="openCertGallery()" class="link-underline mt-3 text-xs font-medium text-zinc-300">查看全部证书</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 教育背景与获奖 -->
+    <section id="education">
+      <div class="mb-6 flex items-center gap-2.5" data-reveal>
+        <span class="h-5 w-1 rounded-full bg-gradient-to-b from-cyan-400 to-emerald-400"></span>
+        <h2 class="text-lg font-semibold text-zinc-100">教育背景与获奖</h2>
+      </div>
+      <div class="grid gap-4 md:grid-cols-2">
+        <div id="eduCard" class="tilt-card rounded-3xl border border-zinc-800 bg-zinc-900/90 p-6" data-tilt data-tilt-max="6" data-tilt-speed="400" data-tilt-glare data-reveal></div>
+        <div id="awardsCard" class="tilt-card rounded-3xl border border-zinc-800 bg-zinc-900/90 p-6" data-tilt data-tilt-max="6" data-tilt-speed="400" data-tilt-glare data-reveal data-reveal-delay="80"></div>
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<!-- ============ 页脚 ============ -->
+<footer class="border-t border-zinc-800/60 bg-zinc-950">
+  <div class="mx-auto max-w-3xl px-6 py-8 text-center text-xs text-zinc-500 print:max-w-none">
+    <p>&copy; 2026 庞俊熙 · 更新于 2026 年 8 月</p>
+  </div>
+</footer>
+
+<!-- 返回顶部 -->
+<button id="backToTop" type="button" aria-label="返回顶部"
+  class="fixed bottom-6 left-6 z-40 flex h-10 w-10 items-center justify-center rounded-full border border-zinc-700/70 bg-zinc-900 text-zinc-300 opacity-0 shadow-sm transition-all hover:text-white pointer-events-none">
+  <i data-lucide="arrow-up" class="h-4 w-4"></i>
+</button>
+
+<!-- 轻提示 -->
+<div id="toast" class="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-md border border-zinc-700 bg-zinc-100 px-4 py-2 text-sm text-zinc-900 opacity-0 transition-opacity duration-200"></div>
+
+<!-- 证书画廊弹窗 -->
+<div id="certModal" class="modal fixed inset-0 z-50 items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label="证书画廊">
+  <div class="relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-900 p-6">
+    <button type="button" onclick="closeCertGallery()" aria-label="关闭"
+      class="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100">&times;</button>
+    <h3 class="text-base font-semibold text-zinc-100">全部证书</h3>
+    <div id="certGallery" class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3"></div>
+  </div>
+</div>
+
+<!-- 证书单图预览 -->
+<div id="certLightbox" class="modal fixed inset-0 z-[60] items-center justify-center bg-black/80 p-4" onclick="closeCertLightbox()" role="dialog" aria-modal="true" aria-label="证书预览">
+  <button type="button" onclick="closeCertLightbox()" aria-label="关闭"
+    class="absolute right-5 top-5 flex h-9 w-9 items-center justify-center rounded-full text-white/80 transition-colors hover:bg-white/20 hover:text-white">&times;</button>
+  <img id="certLightboxImg" src="" alt="证书预览" class="max-h-[90vh] max-w-[90vw] rounded-xl" onclick="event.stopPropagation()">
+</div>
+
+<script src="https://unpkg.com/lucide@latest"></script>
+
+<script>
+/* ================== 简历数据 ================== */
+const resume = {
+  name: "庞俊熙",
+  phone: "19229860278",
+  email: "asdf19870701@qq.com",
+  wechat: "19229860278", // 微信与手机号相同；若不同请修改此处
+  location: "中国上海",
+  headline: "国际经济与贸易 · 上海电机学院",
+  subtitle: "上海电机学院大一新生，国际经济与贸易专业本科生，持有阿里云、华为云、Datawhale、科大讯飞等多项 AI 证书。具备大型活动执行、团队管理与跨部门协调经验。英语流利，擅长数据驱动决策与高效沟通。",
+  tags: ["AI 训练师（高级）", "国际经济与贸易", "英语流利", "活动执行", "团队管理", "数据分析"],
+
+  phrases: ["数据分析探索者", "AI 应用实践者", "双语活动执行者", "全栈开发学习者"],
+
+  highlights: [
+    { num: "3,500+", label: "累计服务人次", desc: "亚马逊云科技峰会 & Bilibili World 等大型活动现场执行", target: "#experience", source: "AWS 峰会 · Bilibili World" },
+    { num: "93.5%", label: "AI 模型分类准确率", desc: "基于阿里云平台，自主构建标注 6,000+ 张图像数据集", target: "#projects", source: "阿里云 AI 智能图像分类项目" },
+    { num: "3,800+", label: "新增社群粉丝", desc: "Bilibili World 3 天展期，引导用户关注官方账号及社群", target: "#experience", source: "Bilibili World · 蓝色星原展台" },
+    { num: "80+", label: "挖掘销售线索", desc: "AWS 技术展区互动演示，向企业客户讲解云服务场景", target: "#experience", source: "亚马逊云科技峰会 · 上海站" },
+    { num: "5 人", label: "团队管理经验", desc: "Bilibili World 展台兼职小组统筹，排班与话术规范制定", target: "#experience", source: "Bilibili World · 蓝色星原展台" },
+    { num: "100+", label: "客户接待人次", desc: "北京贵通律师事务所实习期间专业接待来访客户", target: "#experience", source: "北京贵通律师事务所" },
+  ],
+
+  experience: [
+    {
+      category: "实习",
+      company: "北京贵通律师事务所",
+      role: "行政助理实习生",
+      date: "2026.8",
+      points: [
+        "负责日常行政事务全流程管理，涵盖文件归档、办公用品采购与库存盘点，确保律所运营高效有序，实现物资零短缺",
+        "专业接待来访客户及当事人，提供引导与茶水服务，协助律师安排会议日程与庭审准备，累计接待客户 100+ 人次",
+        "协助处理法律文书整理、校对与归档，确保文件准确性与合规性，参与案件材料分类管理，提升检索效率",
+        "负责办公环境维护与会议室统筹，保障接待区整洁规范，优化客户来访体验，获律所合伙人「细致可靠」评价",
+      ],
+    },
+    {
+      category: "实习",
+      company: "亚马逊云科技峰会 · 上海站",
+      role: "双语指引人员",
+      date: "2026.6",
+      points: [
+        "以中英双语为来自多国的参会高管与嘉宾提供签到及动线指引，优化分区签到流程，将人均签到耗时缩短约 30%，保障单日 2,500+ 人次有序流通",
+        "协助 AWS 技术展区开展双语互动演示，向跨国企业客户及开发者讲解核心云服务场景，累计接待咨询 200+ 人次，挖掘潜在销售线索 80+ 条",
+        "处理实名认证及现场突发状况，跨部门协调安保与技术支持团队，确保多语种嘉宾参会体验零重大投诉",
+        "每日汇总参会反馈 30+ 条并输出优化建议，被项目经理采纳 5 项，直接用于次日运营改进",
+      ],
+    },
+    {
+      category: "实习",
+      company: "Bilibili World · 蓝色星原展台",
+      role: "参展商工作人员",
+      date: "2026.7",
+      points: [
+        "引导用户扫码关注官方账号及加入社群，3 天展期新增粉丝 3,800+，收集有效用户调研问卷 600+ 份，为后续内容运营提供关键数据",
+        "管理 5 人兼职小组，制定排班与话术规范，实现物料零丢失、互动零冷场，获得主办方「高效执行团队」认可",
+        "实时监测人流与安全风险，主动调整引流路线，避免拥堵，被项目负责人评价为「最省心的展台执行之一」",
+      ],
+    },
+    {
+      category: "实践",
+      company: "其他社会实践活动",
+      role: "兼职与项目助理",
+      date: "2024–2026",
+      points: [
+        "多次参与大型展会、商业推广活动的地面执行，累计服务时长超 300 小时，锻炼了高压力下的沟通与应变能力",
+        "曾担任双语活动数据统计助理，运用 Excel 处理 1,000+ 条参会者信息，确保客户数据库准确率 100%",
+      ],
+    },
+  ],
+
+  projects: [
+    {
+      category: "AI",
+      name: "阿里云 AI 智能图像分类项目",
+      date: "2026.7",
+      role: "独立完成",
+      tech: ["阿里云 AI 平台", "Python", "迁移学习", "数据标注"],
+      result: "分类准确率达 93.5%",
+      desc: "基于阿里云人工智能平台，自主构建并标注 6,000+ 张高质量图像数据集，涵盖 10 个类别。调用预训练模型进行迁移学习与调参，最终分类准确率达到 93.5%，并撰写完整模型训练报告。",
+    },
+    {
+      category: "校园",
+      name: "市级中学生辩论联赛",
+      date: "2024.09 – 2025.01",
+      role: "辩论社核心辩手",
+      tech: ["逻辑拆解", "数据举证", "文献检索", "模拟攻辩"],
+      result: "2 次获得「单场最佳辩手」",
+      desc: "个人 2 次获得「单场最佳辩手」，擅于数据举证与逻辑拆解，赛前密集进行文献检索与模拟攻辩。负责队内新人培训，设计辩论工作坊 4 期，帮助 10 名学弟学妹快速掌握立论框架与质询技巧。",
+    },
+    {
+      category: "校园",
+      name: "校园心理剧创演大赛",
+      date: "2024.03 – 2024.06",
+      role: "编剧 & 主演",
+      tech: ["剧本创作", "舞台设计", "多媒体融合"],
+      result: "被学校心理咨询中心收录为心理健康教育素材",
+      desc: "原创心理剧本聚焦青少年成长议题，融合舞台设计与多媒体元素，引发强烈共鸣。项目被学校心理咨询中心收录为心理健康教育素材，有效提升了学生群体对心理健康的关注度。",
+    },
+  ],
+
+  skills: [
+    {
+      category: "人工智能与数据",
+      items: [
+        { name: "阿里云 AI 平台（数据标注/模型训练/评估）", level: 85 },
+        { name: "Python 基础（数据处理/脚本编写）", level: 55 },
+        { name: "AI 模型迁移学习与调参", level: 70 },
+      ],
+    },
+    {
+      category: "语言能力",
+      items: [
+        { name: "英语（流利，全英文工作与学术交流）", level: 85 },
+        { name: "中文（母语）", level: 100 },
+        { name: "全国中学生英语能力竞赛省级二等奖", level: 80 },
+      ],
+    },
+    {
+      category: "工具与办公",
+      items: [
+        { name: "Microsoft Office（Excel 数据透视/PPT 汇报）", level: 90 },
+        { name: "PowerPoint（PPT 演示汇报）", level: 82 },
+        { name: "Canva 内容制作", level: 75 },
+        { name: "剪映 视频编辑", level: 70 },
+      ],
+    },
+    {
+      category: "软技能",
+      items: [
+        { name: "沟通表达与公开演讲", level: 92 },
+        { name: "团队协作与跨部门协调", level: 88 },
+        { name: "快速学习与抗压能力", level: 90 },
+        { name: "大型活动执行与统筹", level: 85 },
+      ],
+    },
+  ],
+
+  certificates: [
+    "人工智能训练师（高级）-庞俊熙-20260713.jpg",
+    "人工智能训练师（初级）-庞俊熙-20260708.jpg",
+    "ai.png","ai1.png",
+    "ai (2).png","ai (3).png","ai (4).png","ai (5).png","ai (6).png","ai (7).png",
+    "ai (8).png","ai (9).png","ai (10).png","ai (11).png","ai (12).png","ai (13).png",
+    "ai (14).png","ai (15).png","ai (16).png","ai (17).png","ai (18).png","ai (19).png",
+    "ai (20).png","ai (21).png",
+  ],
+
+  education: {
+    school: "上海电机学院",
+    degree: "本科",
+    major: "国际经济与贸易",
+    date: "预计 2026 年 9 月入学",
+    notes: [
+      "高中阶段持续位列年级前 10%，多次获得总分班级第一",
+      "学习标兵、常任班长、校团委任职",
+    ],
+  },
+
+  awards: [
+    "阿里云人工智能训练师（高级）认证，2026 年",
+    "全国中学生英语能力竞赛省级二等奖，2024 年",
+    "校级「三好学生」（连续 3 学期），2023–2025",
+    "「学习标兵」（4 次），2023–2025",
+    "优秀共青团员、优秀学生干部，2024–2026",
+    "多次获总分年级前 10%、班级第一、单科第一",
+    "辩论赛「单场最佳辩手」（2 次）",
+  ],
+};
+
+/* ================== 工具函数 ================== */
+function $(sel) { return document.querySelector(sel); }
+
+function showToast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('opacity-100');
+  clearTimeout(t._t);
+  t._t = setTimeout(() => t.classList.remove('opacity-100'), 2000);
+}
+
+/* 气泡反馈（点击处） */
+function showBubble(x, y, text) {
+  const b = document.createElement('div');
+  b.className = 'bubble';
+  b.textContent = text;
+  b.style.left = x + 'px';
+  b.style.top = y + 'px';
+  document.body.appendChild(b);
+  requestAnimationFrame(() => b.classList.add('show'));
+  setTimeout(() => { b.classList.remove('show'); setTimeout(() => b.remove(), 300); }, 1600);
+}
+
+function copyText(text, label) {
+  if (!text) { showToast('暂无可复制内容'); return; }
+  navigator.clipboard.writeText(text).then(() => {
+    showToast(label + '已复制');
+  }).catch(() => {
+    showToast(label + '：' + text);
+  });
+}
+
+/* ================== 顶部滚动进度条 ================== */
+function initProgressBar() {
+  const bar = $('#progress');
+  let ticking = false;
+  function update() {
+    const doc = document.documentElement;
+    const max = doc.scrollHeight - doc.clientHeight;
+    const pct = max > 0 ? (window.scrollY / max) * 100 : 0;
+    bar.style.width = pct + '%';
+    ticking = false;
+  }
+  window.addEventListener('scroll', () => {
+    if (!ticking) { ticking = true; requestAnimationFrame(update); }
+  }, { passive: true });
+  update();
+}
+
+/* ================== 打字机 ================== */
+function initTyping() {
+  const el = $('#typedText');
+  const phrases = resume.phrases;
+  let pi = 0, ci = 0, deleting = false;
+  const TYPE = 90, DEL = 45, HOLD = 1500;
+
+  function tick() {
+    const phrase = phrases[pi];
+    if (!deleting) {
+      ci++;
+      el.textContent = phrase.slice(0, ci);
+      if (ci === phrase.length) { deleting = true; setTimeout(loop, HOLD); return; }
+    } else {
+      ci--;
+      el.textContent = phrase.slice(0, ci);
+      if (ci === 0) { deleting = false; pi = (pi + 1) % phrases.length; }
+    }
+    setTimeout(loop, deleting ? DEL : TYPE);
+  }
+  function loop() { tick(); }
+  loop();
+}
+
+/* ================== 滚动渐入（IntersectionObserver） ================== */
+function initReveal() {
+  const els = Array.from(document.querySelectorAll('[data-reveal]'));
+  els.forEach(el => {
+    const delay = parseInt(el.getAttribute('data-reveal-delay') || '0', 10);
+    el.classList.add('reveal');
+    if (delay) el.style.transitionDelay = delay + 'ms';
+  });
+  if (!('IntersectionObserver' in window)) {
+    els.forEach(el => el.classList.add('is-visible'));
+    return;
+  }
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        entry.target.classList.add('is-visible');
+        io.unobserve(entry.target);
+      }
+    });
+  }, { threshold: 0.12, rootMargin: '0px 0px -8% 0px' });
+  els.forEach(el => io.observe(el));
+}
+
+/* ================== 彩带粒子（原生 Canvas） ================== */
+const confettiCanvas = () => $('#confettiCanvas');
+let confettiParts = [];
+let confettiRunning = false;
+let DPR = 1;
+
+function resizeConfettiCanvas() {
+  const c = confettiCanvas();
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  c.width = window.innerWidth * DPR;
+  c.height = window.innerHeight * DPR;
+}
+
+function launchConfetti(x, y) {
+  resizeConfettiCanvas();
+  const colors = ['#22d3ee', '#34d399', '#fbbf24', '#fb7185', '#a78bfa', '#f472b6'];
+  const count = 90;
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = Math.random() * 8 + 3;
+    confettiParts.push({
+      x: x || window.innerWidth / 2,
+      y: y || window.innerHeight / 2,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 4,
+      w: Math.random() * 6 + 4,
+      h: Math.random() * 9 + 5,
+      color: colors[(Math.random() * colors.length) | 0],
+      rot: Math.random() * Math.PI * 2,
+      vr: (Math.random() - 0.5) * 0.3,
+      life: 1,
+      decay: 0.012 + Math.random() * 0.014,
+    });
+  }
+  if (!confettiRunning) { confettiRunning = true; requestAnimationFrame(stepConfetti); }
+}
+
+function stepConfetti() {
+  const c = confettiCanvas();
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  confettiParts = confettiParts.filter(p => p.life > 0);
+  for (const p of confettiParts) {
+    p.vy += 0.25;
+    p.vx *= 0.98;
+    p.x += p.vx;
+    p.y += p.vy;
+    p.rot += p.vr;
+    p.life -= p.decay;
+    ctx.save();
+    ctx.translate(p.x * DPR, p.y * DPR);
+    ctx.rotate(p.rot);
+    ctx.fillStyle = p.color;
+    ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
+    ctx.fillRect(-p.w * DPR / 2, -p.h * DPR / 2, p.w * DPR, p.h * DPR);
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+  if (confettiParts.length) {
+    requestAnimationFrame(stepConfetti);
+  } else {
+    confettiRunning = false;
+    ctx.clearRect(0, 0, c.width, c.height);
+  }
+}
+
+/* ================== 渲染头部 ================== */
+function renderHeader() {
+  $('#headerSubtitle').innerHTML = resume.subtitle.replace('大一新生', '<strong class="font-semibold">大一新生</strong>');
+  $('#headerTags').innerHTML = resume.tags.map(t =>
+    `<span class="rounded-full border border-zinc-700/70 bg-zinc-800/60 px-3 py-1 text-xs text-zinc-300">${t}</span>`
+  ).join('');
+}
+
+/* ================== 渲染联系方式 ================== */
+function renderContacts() {
+  const items = [
+    { icon: 'phone', label: '电话', value: resume.phone, href: 'tel:' + resume.phone, copy: true },
+    { icon: 'mail', label: '邮箱', value: resume.email, href: 'mailto:' + resume.email, copy: true },
+    { icon: 'message-circle', label: '微信', value: resume.wechat, href: null, copy: true },
+    { icon: 'map-pin', label: '所在地', value: resume.location, href: null, copy: false },
+  ];
+  $('#contactList').innerHTML = items.map(it => `
+    <div class="flex items-center gap-2">
+      <i data-lucide="${it.icon}" class="h-4 w-4 shrink-0 text-zinc-400"></i>
+      ${it.href
+        ? `<a href="${it.href}" class="link-underline truncate text-sm text-zinc-300">${it.value}</a>`
+        : `<span class="truncate text-sm text-zinc-300">${it.value}</span>`}
+      ${it.copy
+        ? `<button type="button" onclick="copyText('${it.value}', '${it.label}')"
+             class="ml-auto flex items-center gap-1 rounded px-1.5 py-1 text-xs text-zinc-400 transition-colors hover:text-zinc-100"
+             aria-label="复制${it.label}">
+             <i data-lucide="copy" class="h-3.5 w-3.5"></i>
+           </button>`
+        : ''}
+    </div>
+  `).join('');
+}
+
+/* ================== 渲染亮点 ================== */
+function renderHighlights() {
+  $('#highlightsGrid').innerHTML = resume.highlights.map((h, i) => `
+    <div class="tilt-card avoid-break cursor-pointer rounded-3xl border border-zinc-800 bg-zinc-900/90 p-8 transition-colors hover:border-cyan-500/50"
+      data-tilt data-tilt-max="6" data-tilt-speed="400" data-tilt-glare
+      data-reveal data-reveal-delay="${(i % 2) * 100}"
+      onclick="document.querySelector('${h.target}').scrollIntoView({behavior:'smooth'})" role="button" tabindex="0">
+      <p class="text-4xl font-extrabold tracking-tight text-transparent bg-clip-text bg-gradient-to-br from-cyan-300 to-emerald-300">${h.num}</p>
+      <p class="mt-2 text-base font-semibold text-zinc-200">${h.label}</p>
+      <p class="mt-1.5 text-sm leading-relaxed text-zinc-500">${h.desc}</p>
+      <p class="mt-4 flex items-center gap-1.5 text-sm text-zinc-600">${h.source}</p>
+    </div>
+  `).join('');
+}
+
+/* ================== Tab 组件 ================== */
+const TAB_ACTIVE = 'rounded-full border border-zinc-100 bg-zinc-100 px-4 py-1.5 text-sm font-medium text-zinc-900';
+const TAB_IDLE  = 'rounded-full border border-transparent px-4 py-1.5 text-sm font-medium text-zinc-400 transition-colors hover:text-zinc-100';
+
+function renderTabs(tabsEl, panelsEl, categories, renderPanel) {
+  tabsEl.innerHTML = categories.map((cat, i) =>
+    `<button type="button" class="${i === 0 ? TAB_ACTIVE : TAB_IDLE}" data-cat="${cat}">${cat}</button>`
+  ).join('');
+
+  panelsEl.innerHTML = categories.map((cat, i) => `
+    <div class="js-tab-panel${i === 0 ? '' : ' hidden'}" data-cat="${cat}">${renderPanel(cat)}</div>
+  `).join('');
+
+  tabsEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-cat]');
+    if (!btn) return;
+    const cat = btn.dataset.cat;
+    tabsEl.querySelectorAll('[data-cat]').forEach(b => {
+      b.className = b.dataset.cat === cat ? TAB_ACTIVE : TAB_IDLE;
+    });
+    panelsEl.querySelectorAll('.js-tab-panel').forEach(p => {
+      p.classList.toggle('hidden', p.dataset.cat !== cat);
+    });
+  });
+}
+
+/* ================== 渲染经历（时间轴） ================== */
+function experiencePanel(cat) {
+  const items = resume.experience.filter(e => e.category === cat);
+  return `
+    <div class="relative">
+      <div class="absolute bottom-2 left-[3px] top-2 w-px bg-zinc-800"></div>
+      <div class="space-y-10">
+        ${items.map((e, i) => `
+          <div class="avoid-break relative pl-9" data-reveal data-reveal-delay="${i * 80}">
+            <span class="absolute left-[3px] top-1.5 h-2 w-2 -translate-x-1/2 rounded-full bg-gradient-to-br from-cyan-400 to-emerald-400"></span>
+            <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <h3 class="font-semibold text-zinc-100">${e.company}<span class="font-normal text-zinc-500"> · ${e.role}</span></h3>
+              <span class="text-xs text-zinc-500">${e.date}</span>
+            </div>
+            <ul class="mt-2 space-y-1.5">
+              ${e.points.map(p => `
+                <li class="flex gap-2 text-sm leading-relaxed text-zinc-400">
+                  <span class="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-zinc-600"></span>
+                  <span>${p}</span>
+                </li>`).join('')}
+            </ul>
+          </div>`).join('')}
+      </div>
+    </div>`;
+}
+function renderExperience() {
+  const categories = [...new Set(resume.experience.map(e => e.category))];
+  renderTabs($('#expTabs'), $('#expPanels'), categories, experiencePanel);
+}
+
+/* ================== 渲染项目 ================== */
+function projectPanel(cat) {
+  const items = resume.projects.filter(p => p.category === cat);
+  return `
+    <div class="space-y-4">
+      ${items.map((p, i) => `
+        <div class="tilt-card avoid-break rounded-3xl border border-zinc-800 bg-zinc-900/90 p-6 transition-colors hover:border-cyan-500/50"
+          data-tilt data-tilt-max="6" data-tilt-speed="400" data-tilt-glare data-reveal data-reveal-delay="${i * 80}">
+          <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <h3 class="font-semibold text-zinc-100">${p.name}</h3>
+            <span class="text-xs text-zinc-500">${p.date}</span>
+          </div>
+          <p class="mt-0.5 text-xs text-zinc-500">${p.role}</p>
+          <div class="mt-3 flex flex-wrap gap-1.5">
+            ${p.tech.map(t => `<span class="rounded-full bg-zinc-800/60 px-2.5 py-0.5 text-xs text-zinc-300">${t}</span>`).join('')}
+          </div>
+          <p class="mt-3 text-sm text-zinc-300"><span class="font-semibold text-cyan-300">成果</span> · ${p.result}</p>
+          <p class="mt-2 text-sm leading-relaxed text-zinc-400">${p.desc}</p>
+        </div>`).join('')}
+    </div>`;
+}
+function renderProjects() {
+  const categories = [...new Set(resume.projects.map(p => p.category))];
+  renderTabs($('#projTabs'), $('#projPanels'), categories, projectPanel);
+}
+
+/* ================== 渲染技能 ================== */
+function renderSkills() {
+  $('#skillsGrid').innerHTML = resume.skills.map((cat, i) => `
+    <div class="tilt-card avoid-break rounded-3xl border border-zinc-800 bg-zinc-900/90 p-6"
+      data-tilt data-tilt-max="6" data-tilt-speed="400" data-tilt-glare data-reveal data-reveal-delay="${i * 80}">
+      <h3 class="text-sm font-semibold text-zinc-100">${cat.category}</h3>
+      <div class="mt-4 space-y-3.5">
+        ${cat.items.map(item => `
+          <div>
+            <div class="flex items-baseline justify-between text-xs">
+              <span class="text-zinc-300">${item.name}</span>
+              <span class="text-zinc-500">${item.level}%</span>
+            </div>
+            <div class="mt-1.5 h-1.5 rounded-full bg-zinc-800">
+              <div class="h-1.5 rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400" style="width:${item.level}%"></div>
+            </div>
+          </div>`).join('')}
+      </div>
+    </div>`).join('');
+}
+
+/* ================== 渲染证书 ================== */
+function renderCertificates() {
+  $('#certCount').textContent = resume.certificates.length;
+  $('#certGallery').innerHTML = resume.certificates.map(cert => `
+    <button type="button" onclick="openCertLightbox('${cert}')"
+      class="avoid-break block overflow-hidden rounded-md border border-zinc-700 transition-colors hover:border-cyan-500/50">
+      <img src="${cert}" alt="${cert}" loading="lazy" class="aspect-[3/4] w-full object-cover">
+    </button>`).join('');
+}
+
+/* ================== 渲染教育 & 获奖 ================== */
+function renderEducation() {
+  const edu = resume.education;
+  $('#eduCard').innerHTML = `
+    <h3 class="text-sm font-semibold text-zinc-100">教育背景</h3>
+    <div class="mt-4 text-base font-semibold text-zinc-100">${edu.school}</div>
+    <div class="mt-1 text-sm text-zinc-400">${edu.degree} · ${edu.major}</div>
+    <div class="mt-1 text-xs text-zinc-500">${edu.date}</div>
+    <div class="mt-4 space-y-1.5 border-t border-zinc-800 pt-4 text-sm leading-relaxed text-zinc-400">
+      ${edu.notes.map(n => `<p class="flex gap-2"><span class="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-zinc-600"></span><span>${n}</span></p>`).join('')}
+    </div>`;
+
+  $('#awardsCard').innerHTML = `
+    <h3 class="text-sm font-semibold text-zinc-100">获奖与荣誉</h3>
+    <ul class="mt-4 space-y-2">
+      ${resume.awards.map(a => `
+        <li class="flex gap-2 text-sm leading-relaxed text-zinc-400">
+          <span class="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-emerald-400"></span>
+          <span>${a}</span>
+        </li>`).join('')}
+    </ul>`;
+}
+
+/* ================== 弹窗 ================== */
+function openCertGallery() {
+  $('#certModal').classList.add('open');
+  document.body.style.overflow = 'hidden';
+}
+function closeCertGallery() {
+  $('#certModal').classList.remove('open');
+  document.body.style.overflow = '';
+}
+function openCertLightbox(src) {
+  $('#certLightboxImg').src = src;
+  $('#certLightbox').classList.add('open');
+  document.body.style.overflow = 'hidden';
+}
+function closeCertLightbox() {
+  $('#certLightbox').classList.remove('open');
+  document.body.style.overflow = '';
+}
+
+/* ================== 3D Tilt（移动端降级） ================== */
+let tiltInstances = [];
+function shouldDisableTilt() {
+  return window.innerWidth < 768
+    || ('ontouchstart' in window)
+    || navigator.maxTouchPoints > 0
+    || window.matchMedia('(pointer: coarse)').matches;
+}
+function enableTilt() {
+  if (typeof VanillaTilt === 'undefined') return;
+  tiltInstances = VanillaTilt.init(Array.from(document.querySelectorAll('[data-tilt]')));
+}
+function disableTilt() {
+  tiltInstances.forEach(t => t && t.destroy && t.destroy());
+  tiltInstances = [];
+}
+function syncTilt() {
+  if (shouldDisableTilt()) { disableTilt(); }
+  else if (!tiltInstances.length) { enableTilt(); }
+}
+
+/* ================== 主题切换（火把 · 白天/黑夜） ================== */
+function initTheme() {
+  const toggle = $('#lightToggle');
+  if (!toggle) return;
+  function apply(light) {
+    document.documentElement.classList.toggle('light', light);
+    toggle.checked = light;
+  }
+  let saved = null;
+  try { saved = localStorage.getItem('theme'); } catch (e) { saved = null; }
+  apply(saved === 'light');
+  toggle.addEventListener('change', () => {
+    apply(toggle.checked);
+    try { localStorage.setItem('theme', toggle.checked ? 'light' : 'dark'); } catch (e) {}
+  });
+}
+
+/* ================== 交互绑定 ================== */
+function bindInteractions() {
+  $('#printBtn').addEventListener('click', () => window.print());
+
+  // 打招呼：光标处彩带 + 气泡
+  $('#helloBtn').addEventListener('click', (e) => {
+    launchConfetti(e.clientX, e.clientY);
+    showBubble(e.clientX, e.clientY, '你好，很高兴认识你！👋');
+  });
+
+  // 复制邮箱：光标处彩带 + 气泡
+  $('#copyEmailBtn').addEventListener('click', (e) => {
+    launchConfetti(e.clientX, e.clientY);
+    copyText(resume.email, '邮箱');
+    showBubble(e.clientX, e.clientY, '邮箱已复制 ✨');
+  });
+
+  // 联系方式下拉
+  const contactBtn = $('#contactBtn');
+  const contactMenu = $('#contactMenu');
+  contactBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    contactMenu.classList.toggle('hidden');
+  });
+  document.addEventListener('click', (e) => {
+    if (!contactMenu.classList.contains('hidden') && !contactMenu.contains(e.target) && !contactBtn.contains(e.target)) {
+      contactMenu.classList.add('hidden');
+    }
+  });
+
+  // 返回顶部
+  const backToTop = $('#backToTop');
+  window.addEventListener('scroll', () => {
+    const visible = window.scrollY > 500;
+    backToTop.classList.toggle('opacity-0', !visible);
+    backToTop.classList.toggle('pointer-events-none', !visible);
+    backToTop.classList.toggle('opacity-100', visible);
+    backToTop.classList.toggle('pointer-events-auto', visible);
+  });
+  backToTop.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+
+  // 背板关闭弹窗
+  $('#certModal').addEventListener('click', function (e) { if (e.target === this) closeCertGallery(); });
+}
+
+/* ================== 全局暴露 ================== */
+window.copyText = copyText;
+window.openCertGallery = openCertGallery;
+window.closeCertGallery = closeCertGallery;
+window.openCertLightbox = openCertLightbox;
+window.closeCertLightbox = closeCertLightbox;
+
+/* ================== 初始化 ================== */
+document.addEventListener('DOMContentLoaded', () => {
+  renderHeader();
+  renderContacts();
+  renderHighlights();
+  renderExperience();
+  renderProjects();
+  renderSkills();
+  renderCertificates();
+  renderEducation();
+  bindInteractions();
+  initProgressBar();
+  initTyping();
+  initReveal();
+  initTheme();
+  syncTilt();
+  if (window.lucide) lucide.createIcons();
+
+  let raf;
+  window.addEventListener('resize', () => {
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => {
+      syncTilt();
+    });
+  });
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    const lightbox = $('#certLightbox');
+    const modal = $('#certModal');
+    if (lightbox.classList.contains('open')) closeCertLightbox();
+    else if (modal.classList.contains('open')) closeCertGallery();
+  }
+});
+</script>
+
+<!-- 火把 · 主题切换（点亮 = 白天模式） -->
+<div class="torch-toggle" title="点亮 / 熄灭（白天·黑夜模式）">
+  <label class="torch-box">
+    <input type="checkbox" id="lightToggle">
+    <div class="torch">
+      <div class="head">
+        <div class="face top"><div></div><div></div><div></div><div></div></div>
+        <div class="face left"><div></div><div></div><div></div><div></div></div>
+        <div class="face right"><div></div><div></div><div></div><div></div></div>
+      </div>
+      <div class="stick">
+        <div class="side side-left">
+          <div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div>
+          <div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div>
+        </div>
+        <div class="side side-right">
+          <div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div>
+          <div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div>
+        </div>
+      </div>
+    </div>
+    <div class="simple-text">Light</div>
+  </label>
+</div>
+</body>
+</html>
